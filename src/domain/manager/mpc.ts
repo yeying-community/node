@@ -174,6 +174,20 @@ export class MpcManager {
     return await this.signRequestRepository.findOneBy({ id })
   }
 
+  async joinSignRequest(requestId: string, participant: string, threshold: number): Promise<string[]> {
+    return await this.signRequestRepository.manager.transaction(async manager => {
+      const repository = manager.getRepository(MpcSignRequestDO)
+      const request = await repository.findOne({ where: { id: requestId }, lock: { mode: 'pessimistic_write' } })
+      if (!request) throw new Error('SIGN_REQUEST_NOT_FOUND')
+      const approvals: string[] = JSON.parse(request.approvals || '[]')
+      if (request.status === 'pending' && approvals.length < threshold && !approvals.includes(participant)) {
+        approvals.push(participant)
+        await repository.update(requestId, { approvals: JSON.stringify(approvals) })
+      }
+      return approvals
+    })
+  }
+
   async querySignRequests(query: MpcSignRequestQuery = {}) {
     const qb = this.signRequestRepository.createQueryBuilder('request')
     qb.where('1 = 1')

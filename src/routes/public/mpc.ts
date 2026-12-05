@@ -485,6 +485,35 @@ export function registerPublicMpcRoutes(app: Express) {
     }
   })
 
+  app.post('/api/v1/public/mpc/sign-requests/:requestId/join', async (req: Request, res: Response) => {
+    try {
+      const user = getRequestUser()
+      if (!user?.address) {
+        res.status(401).json(fail(401, 'Missing access token'))
+        return
+      }
+      await requireMpcUcan(req)
+      await ensureUserActive(user.address)
+      await ensureUserCanWriteBusinessData(user.address)
+      const requestId = req.params.requestId
+      const result = await executeSignedAction({
+        raw: req.body,
+        action: 'mpc_sign_request_join',
+        actor: user.address,
+        payload: { requestId },
+        execute: async () => ({ status: 200, body: ok({ approvals: await service.joinSignRequest(requestId, user.address) }) }),
+        onError: (error) => {
+          const mapped = mapMpcError(error)
+          return { status: mapped.status, body: fail(mapped.status, mapped.message) }
+        }
+      })
+      res.status(result.status).json(result.body)
+    } catch (error) {
+      const mapped = mapMpcError(error)
+      res.status(mapped.status).json(fail(mapped.status, mapped.message))
+    }
+  })
+
   app.post('/api/v1/public/mpc/sign-requests/:requestId/complete', async (req: Request, res: Response) => {
     try {
       const user = getRequestUser()
@@ -501,7 +530,7 @@ export function registerPublicMpcRoutes(app: Express) {
       const signature = String(body.signature || '').trim()
       const resultPayload = body.result !== undefined ? body.result : { signature }
       const result = await executeSignedAction({
-        raw: body,
+        raw: body.actionSignature ?? body,
         action: 'mpc_sign_request_complete',
         actor: user.address,
         payload: {

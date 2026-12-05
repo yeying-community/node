@@ -618,7 +618,8 @@ export class MpcService {
     if (nextStatus === 'created') {
       nextStatus = 'invited'
     }
-    if (joinedCount >= session.threshold) {
+    const required = session.type === 'keygen' ? session.participants.length : session.threshold
+    if (joinedCount >= required && (nextStatus === 'created' || nextStatus === 'invited')) {
       nextStatus = 'ready'
     }
     if (nextStatus !== session.status) {
@@ -983,6 +984,20 @@ export class MpcService {
     })
     this.emitEvent(input.sessionId, 'sign-request', convertMpcSignRequestFrom(saved))
     return convertMpcSignRequestFrom(saved)
+  }
+
+  async joinSignRequest(requestId: string, actor: string) {
+    const request = await this.manager.getSignRequest(requestId)
+    if (!request) throw new Error('SIGN_REQUEST_NOT_FOUND')
+    const session = await this.manager.getSession(request.sessionId)
+    if (!session) throw new Error('SESSION_NOT_FOUND')
+    const member = normalizeAddress(actor)
+    const participants = (await this.manager.listParticipants(session.id)).map(convertMpcParticipantFrom)
+    if (!participants.some(p => normalizeAddress(p.participantId) === member) || !this.ensureActorAccess(participants, actor)) {
+      throw new Error('FORBIDDEN')
+    }
+    // The first threshold available members form one immutable roster per request.
+    return await this.manager.joinSignRequest(requestId, member, session.threshold)
   }
 
   async listSignRequests(actor: string, query: MpcSignRequestListQuery = {}) {

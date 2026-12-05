@@ -406,6 +406,8 @@ builder.build().initialize().then(async (conn) => {
     app.use(cors(buildCorsOptions(getConfig<AppRuntimeConfig>('app'))));
 
     // 设置 JSON 解析中间件
+    // CGGMP24 auxiliary proofs exceed the standard JSON parser's 100 KiB limit.
+    app.post('/api/v1/public/mpc/sessions/:sessionId/messages', express.json({ limit: '2mb' }));
     app.use(express.json({
         verify: (req, _res, buffer) => {
             (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer)
