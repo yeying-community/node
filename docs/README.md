@@ -2,9 +2,9 @@
 
 本文是 `docs/` 的唯一维护入口，说明推荐阅读顺序、文档职责、权威来源和合并边界。
 
-权威正文按职责放在 `architecture/`、`identity/`、`operations/`、`integrations/` 和 `business/` 子目录。人工可读 API 概览与机器可读契约统一放在 `openapi/`；根目录保留本索引和 Node 线上页面直接读取的应用发布文档。
+权威正文按职责放在 `architecture/`、`identity/`、`operations/`、`integrations/`、`business/`、`openapi/` 和 `protocols/` 子目录。仓库根目录 README 负责项目介绍和快速开始。
 
-Node 在社区生态中的定位以[社区产品关系与开发边界](https://github.com/yeying-community/books/blob/main/yeying/%E7%A4%BE%E5%8C%BA%E4%BA%A7%E5%93%81%E5%85%B3%E7%B3%BB%E4%B8%8E%E5%BC%80%E5%8F%91%E8%BE%B9%E7%95%8C.md)为上位约束：Node 是社区应用和智能体的 Registry / Portal / Identity Provider，负责应用登记、发布目录、审核、release artifact、钱包身份凭证、身份登录与用户确认授权；Project 拥有项目、任务和业务权限；Agent Runtime 拥有安装、升级、失败回滚、卸载、健康检查和运行状态。
+Node 在社区生态中的定位以[社区产品架构](https://github.com/yeying-community/book/blob/main/yeying/product/%E4%BA%A7%E5%93%81%E7%BB%84%E5%90%88/%E7%A4%BE%E5%8C%BA%E4%BA%A7%E5%93%81%E6%9E%B6%E6%9E%84.md)为上位约束：Node 是社区应用和智能体的 Registry / Portal / Identity Provider，负责应用登记、发布目录、审核、release artifact、钱包身份凭证、身份登录与用户确认授权；Project 拥有项目、任务和业务权限；Agent Runtime 拥有安装、升级、失败回滚、卸载、健康检查和运行状态。
 
 ## 推荐阅读顺序
 
@@ -30,7 +30,7 @@ Node 在社区生态中的定位以[社区产品关系与开发边界](https://g
 | 使用、部署与接口 | [Node使用指南.md](operations/Node使用指南.md)、[生产环境部署手册.md](operations/生产环境部署手册.md)、[接口说明.md](openapi/接口说明.md)、[openapi/README.md](./openapi/README.md) | 面向使用者、运维人员和 API 调用方；运行参数以配置模板为准 |
 | 平台推送 | [Node-Pusher设计.md](integrations/Node-Pusher设计.md)、[Node-Pusher接入示例.md](integrations/Node-Pusher接入示例.md) | 定义 Node 实时事件网关边界、协议和接入方式 |
 | 应用发布 | [应用协议 v1](./protocols/YeYing-Application-Protocol-v1.md)、[AppStore 开发者手册](./protocols/YeYing-AppStore-Developer-Manual.md) | 维护 release bundle、发布审核、制品校验和开发者接入说明 |
-| 业务流程与数据 | [应用中心.md](business/应用中心.md)、[MPC协调器.md](business/MPC协调器.md)、[通知中心.md](business/通知中心.md)、[钱包托管.md](business/钱包托管.md) | 按应用发布、MPC 协调、通知、钱包密钥托管等领域维护业务模型、架构和流程；核心数据模型见架构分类 |
+| 业务领域与产品能力 | [应用中心.md](business/应用中心.md)、[MPC协调器.md](business/MPC协调器.md)、[通知中心.md](business/通知中心.md)、[钱包托管.md](business/钱包托管.md) | 按应用发布、MPC 协调、通知、钱包托管等领域维护业务模型、架构边界、流程和当前实现限制；通用数据模型见架构分类 |
 | 支付 | [支付收银台.md](business/支付收银台.md) | 说明商户、DApp 集成、微信收款、退款回调和提现边界 |
 | 开发与运维参考 | [scripts-specification.md](operations/scripts-specification.md)、[生产环境部署手册.md](operations/生产环境部署手册.md)、[openapi/README.md](./openapi/README.md) | 维护脚本约定、生产运维和机器可读接口规范使用说明 |
 
@@ -61,4 +61,4 @@ Node 在社区生态中的定位以[社区产品关系与开发边界](https://g
 - [协议目录](./protocols/README.md)：维护 YeYing 应用协议和 AppStore 开发者操作手册；后者也是 Node 线上页面的内容来源。
 - `应用 AppId 与版本迁移方案.md`：生产迁移完成后不再单独维护；稳定 AppId 与版本规则已并入[应用中心](business/应用中心.md)，数据模型见[数据结构](architecture/数据结构.md)。
 
-新增文档应明确读者和职责，并加入本索引；具体要求见社区[项目文档编写规范](https://github.com/yeying-community/deployer/blob/main/specification/DOCUMENTATION_GUIDELINES.md)。
+新增文档应明确读者和职责，并加入本索引。目录分类、内容编写、链接维护和发布检查遵循社区项目文档规范。[PROJECT_DOCS.md](https://github.com/yeying-community/book/blob/main/yeying/specification/PROJECT_DOCS.md)

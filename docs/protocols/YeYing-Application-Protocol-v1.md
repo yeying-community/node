@@ -31,7 +31,7 @@ v1 优先保证发布和接入流程可运行，不包含计费、许可证交�
 - 实例 ID：每个 Project 部署生成的 UUID。
 - Release ID：`{app_id}@{version}`。
 
-这里的 `app_id` 是 YAP release 目录中的稳定逻辑应用标识，版本升级必须复用同一个 `app_id`。它与旧应用中心 `applications.uid` 的关系必须由 Registry 显式维护，不能让每个版本的内部记录 UID 直接漂移成新的应用空间。身份授权和应用资产规范见社区公共文档：[应用标识与应用空间规范](../../../books/yeying/夜莺社区/产品/公共能力/应用标识与应用空间规范.md)。
+这里的 `app_id` 是 YAP release 目录中的稳定逻辑应用标识，版本升级必须复用同一个 `app_id`。它与旧应用中心 `applications.uid` 的关系必须由 Registry 显式维护，不能让每个版本的内部记录 UID 直接漂移成新的应用空间。身份授权和应用资产规范见社区公共文档：[应用标识与应用空间规范](https://github.com/yeying-community/book/blob/main/yeying/architecture/%E5%BA%94%E7%94%A8%E6%A0%87%E8%AF%86%E4%B8%8E%E5%BA%94%E7%94%A8%E7%A9%BA%E9%97%B4%E8%A7%84%E8%8C%83.md)。
 
 - Task ID、Event ID：UUID。
 
