@@ -119,6 +119,15 @@ function mapMpcError(error: unknown): { status: number; message: string } {
       return { status: 400, message: 'Missing sign payload hash' }
     case 'MISSING_SIGN_RESULT':
       return { status: 400, message: 'Missing sign result' }
+    case 'INVALID_SIGN_RESULT':
+    case 'MPC_SIGNER_IDENTITY_MISMATCH':
+      return { status: 400, message: 'Invalid MPC sign result' }
+    case 'SIGN_REQUEST_ALREADY_COMPLETED':
+      return { status: 409, message: 'MPC sign request already completed with a different signature' }
+    case 'SIGN_REQUEST_NOT_PENDING':
+      return { status: 409, message: 'MPC sign request is not pending' }
+    case 'SIGN_REQUEST_PAYLOAD_MISMATCH':
+      return { status: 409, message: 'MPC sign request payload integrity check failed' }
     case 'SIGN_REQUEST_NOT_FOUND':
       return { status: 404, message: 'Sign request not found' }
     case 'THRESHOLD_EXCEEDS_PARTICIPANTS':

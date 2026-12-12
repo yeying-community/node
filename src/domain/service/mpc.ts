@@ -1,4 +1,5 @@
 import { Logger } from 'winston'
+import { Transaction, TypedDataEncoder, getAddress, getBytes, hashMessage, recoverAddress } from 'ethers'
 import { v4 as uuidv4 } from 'uuid'
 import { SingletonLogger } from '../facade/logger'
 import { MpcManager } from '../manager/mpc'
@@ -16,8 +17,10 @@ import {
   convertMpcSessionFrom,
   convertMpcSessionTo
 } from '../model/mpc'
+import type { MpcSignRequest } from '../model/mpc'
 import { publishMpcEvent } from './mpcEvents'
 import { NotificationService, safelyRunNotificationTask } from './notification'
+import { buildActionPayloadHash } from '../../auth/actionSignature'
 
 export type CreateMpcSessionInput = {
   id?: string
@@ -1067,6 +1070,7 @@ export class MpcService {
     if (!sessionDO) {
       throw new Error('SESSION_NOT_FOUND')
     }
+    const session = convertMpcSessionFrom(sessionDO)
     const participants = (await this.manager.listParticipants(request.sessionId)).map(convertMpcParticipantFrom)
     if (!this.ensureActorAccess(participants, actor)) {
       throw new Error('FORBIDDEN')
@@ -1074,15 +1078,34 @@ export class MpcService {
     if (participantId && !participants.some((participant) => normalizeAddress(participant.participantId) === participantId)) {
       throw new Error('PARTICIPANT_NOT_JOINED')
     }
+    if (participantId !== normalizeAddress(actor)) {
+      throw new Error('MPC_SIGNER_IDENTITY_MISMATCH')
+    }
+    if (request.status !== 'pending' && request.status !== 'completed') {
+      throw new Error('SIGN_REQUEST_NOT_PENDING')
+    }
+    if (buildActionPayloadHash(request.payload ?? null)
+      !== String(request.payloadHash || '').replace(/^0x/i, '').toLowerCase()) {
+      throw new Error('SIGN_REQUEST_PAYLOAD_MISMATCH')
+    }
+    const expectedAddress = this.resolveSessionAddress(session)
+    if (!expectedAddress || !this.verifySignResult(request, signature, expectedAddress)) {
+      throw new Error('INVALID_SIGN_RESULT')
+    }
+    const existingSignature = String(request.signature || '').trim()
+    if (request.status === 'completed') {
+      if (existingSignature && existingSignature.toLowerCase() === signature.toLowerCase()) {
+        return request
+      }
+      throw new Error('SIGN_REQUEST_ALREADY_COMPLETED')
+    }
     const now = this.nowEpoch()
-    const completed = convertMpcSignRequestTo({
-      ...request,
-      status: 'completed',
+    const saved = await this.manager.completeSignRequest(
+      requestId,
       signature,
-      result: input.result ?? { signature },
-      completedAt: now,
-    })
-    const saved = await this.manager.saveSignRequest(completed)
+      JSON.stringify({ signature }),
+      now
+    )
     const output = convertMpcSignRequestFrom(saved)
     await this.writeAuditLog(request.walletId, request.sessionId, 'sign-request-completed', actor, 'sign request completed', {
       requestId,
@@ -1090,6 +1113,52 @@ export class MpcService {
     })
     this.emitEvent(request.sessionId, 'sign-request-completed', output)
     return output
+  }
+
+  private resolveSessionAddress(session: MpcSession): string {
+    const result = session.result
+    if (!result || typeof result !== 'object') return ''
+    const address = (result as Record<string, unknown>).address
+    try {
+      return getAddress(String(address || ''))
+    } catch {
+      return ''
+    }
+  }
+
+  private verifySignResult(request: MpcSignRequest, signature: string, expectedAddress: string): boolean {
+    try {
+      const payload = request.payload && typeof request.payload === 'object'
+        ? request.payload as Record<string, unknown>
+        : {}
+      if (request.payloadType === 'message') {
+        const message = String(payload.message ?? '')
+        const messageDigest = hashMessage(/^0x[0-9a-fA-F]*$/.test(message) ? getBytes(message) : message)
+        if (payload.messageHex && String(payload.messageHex).toLowerCase() !== messageDigest.toLowerCase()) return false
+        return getAddress(recoverAddress(messageDigest, signature)) === expectedAddress
+      }
+      if (request.payloadType === 'transaction') {
+        const transaction = Transaction.from(payload.transaction as Parameters<typeof Transaction.from>[0])
+        const digest = transaction.unsignedHash
+        if (payload.messageHex && String(payload.messageHex).toLowerCase() !== digest.toLowerCase()) return false
+        return getAddress(recoverAddress(digest, signature)) === expectedAddress
+      }
+      if (request.payloadType === 'typed_data') {
+        const domain = (payload.domain && typeof payload.domain === 'object'
+          ? payload.domain : {}) as Parameters<typeof TypedDataEncoder.hash>[0]
+        const types = (payload.types && typeof payload.types === 'object'
+          ? { ...(payload.types as Record<string, Parameters<typeof TypedDataEncoder.hash>[1][string]>) }
+          : {}) as Parameters<typeof TypedDataEncoder.hash>[1]
+        delete types.EIP712Domain
+        const value = (payload.value && typeof payload.value === 'object' ? payload.value : {}) as Record<string, unknown>
+        const digest = TypedDataEncoder.hash(domain, types, value)
+        if (payload.messageHex && String(payload.messageHex).toLowerCase() !== digest.toLowerCase()) return false
+        return getAddress(recoverAddress(digest, signature)) === expectedAddress
+      }
+      return false
+    } catch {
+      return false
+    }
   }
 
   async fetchMessages(

@@ -106,6 +106,14 @@ module.exports = {
     // Name of the HTTP-only refresh cookie issued by the authentication endpoints.
     refreshCookieName: 'refresh_token'
   },
+  vault: {
+    // Audience embedded in short-lived EdDSA Vault tokens issued by this Node.
+    // The Vault service should use the same value in VAULT_JWT_AUDIENCE.
+    audience: 'yeying-vault',
+    // Lifetime of a Vault access token in milliseconds. Keep this short; Vault tokens
+    // are capability-style tokens and should be renewed through Node.
+    tokenTtlMs: 5 * 60 * 1000
+  },
   idempotency: {
     // Number of days to retain completed successful idempotent responses for safe request replay.
     successRetentionDays: 7,

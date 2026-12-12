@@ -47,6 +47,7 @@ import authenticateToken from './middleware/authMiddleware';
 import { requireAdmin } from './middleware/accessControl';
 import { registerPublicAuthRoutes } from './routes/publicAuth';
 import { registerPublicAuthCentralRoutes } from './routes/publicAuthCentral';
+import { registerPublicVaultTokenRoutes } from './routes/publicVaultToken';
 import { registerPublicAuthGrantRoutes } from './routes/publicAuthGrants';
 import { registerPublicProfileRoute } from './routes/privateProfile';
 import { registerPublicApplicationRoutes } from './routes/public/applications';
@@ -444,6 +445,7 @@ builder.build().initialize().then(async (conn) => {
     registerPublicIdentityAuthorizationRoutes(app);
     registerPublicIdentityTotpRoutes(app);
     registerPublicAuthCentralRoutes(app);
+    registerPublicVaultTokenRoutes(app);
     registerPublicAuthGrantRoutes(app);
     registerPublicHealthRoute(app);
     registerPublicProfileRoute(app);

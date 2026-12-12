@@ -39,6 +39,11 @@ export interface AuthRuntimeConfig {
     refreshCookieName?: string
 }
 
+export interface VaultRuntimeConfig {
+    audience?: string
+    tokenTtlMs?: number
+}
+
 export interface IdempotencyRuntimeConfig {
     responseRetentionDays?: number
     successRetentionDays?: number
