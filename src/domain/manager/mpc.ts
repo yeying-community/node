@@ -170,6 +170,29 @@ export class MpcManager {
     return await this.signRequestRepository.save(request)
   }
 
+  async completeSignRequest(
+    requestId: string,
+    signature: string,
+    resultJson: string,
+    completedAt: string
+  ): Promise<MpcSignRequestDO> {
+    return await this.signRequestRepository.manager.transaction(async manager => {
+      const repository = manager.getRepository(MpcSignRequestDO)
+      const request = await repository.findOne({ where: { id: requestId }, lock: { mode: 'pessimistic_write' } })
+      if (!request) throw new Error('SIGN_REQUEST_NOT_FOUND')
+      if (request.status === 'completed') {
+        if (String(request.signature || '').toLowerCase() === signature.toLowerCase()) return request
+        throw new Error('SIGN_REQUEST_ALREADY_COMPLETED')
+      }
+      if (request.status !== 'pending') throw new Error('SIGN_REQUEST_NOT_PENDING')
+      request.status = 'completed'
+      request.signature = signature
+      request.resultJson = resultJson
+      request.completedAt = completedAt
+      return await repository.save(request)
+    })
+  }
+
   async getSignRequest(id: string) {
     return await this.signRequestRepository.findOneBy({ id })
   }

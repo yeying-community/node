@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/package-common.sh"
 package_common_init node "$@"
 command -v npm >/dev/null 2>&1 || package_fail 'npm is required'
+command -v cargo >/dev/null 2>&1 || package_fail 'cargo is required to build vault-service'
 (cd "$PACKAGE_ROOT_DIR" && npm install --no-audit --no-fund && npm run build)
 (cd "$PACKAGE_ROOT_DIR/web" && npm install --no-audit --no-fund && npm run build)
 # Install runtime modules after TypeScript compilation.
@@ -24,4 +25,25 @@ package_make_root node-web
 PACKAGE_HEALTH_PATH=/index.html
 cp -R "$PACKAGE_ROOT_DIR/web/dist/." "$PACKAGE_DIR/"
 package_finish_artifact static
+
+# Vault is an independent Rust service unit in the same repository.
+package_make_root vault-service
+(cd "$PACKAGE_ROOT_DIR/vault" && cargo build --release -p yeying-vault-server)
+mkdir -p "$PACKAGE_DIR/bin" "$PACKAGE_DIR/scripts" "$PACKAGE_DIR/migrations"
+cp "$PACKAGE_ROOT_DIR/vault/target/release/yeying-vault" "$PACKAGE_DIR/bin/yeying-vault"
+cp "$PACKAGE_ROOT_DIR/vault/scripts/starter.sh" "$PACKAGE_DIR/scripts/starter.sh"
+cp "$PACKAGE_ROOT_DIR/vault/scripts/health-check.sh" "$PACKAGE_DIR/scripts/health-check.sh"
+cp "$PACKAGE_ROOT_DIR/vault/scripts/test.sh" "$PACKAGE_DIR/scripts/test.sh"
+cp "$PACKAGE_ROOT_DIR/vault/scripts/smoke.sh" "$PACKAGE_DIR/scripts/smoke.sh"
+cp "$PACKAGE_ROOT_DIR/vault/scripts/upgrade.sh" "$PACKAGE_DIR/scripts/upgrade.sh"
+cp "$PACKAGE_ROOT_DIR/vault/scripts/init-keyring.sh" "$PACKAGE_DIR/scripts/init-keyring.sh"
+cp "$PACKAGE_ROOT_DIR/vault/.env.example" "$PACKAGE_DIR/.env.example"
+cp "$PACKAGE_ROOT_DIR/vault/.env.production.example" "$PACKAGE_DIR/.env.production.example"
+cp "$PACKAGE_ROOT_DIR/vault/README.md" "$PACKAGE_DIR/README.md"
+cp "$PACKAGE_ROOT_DIR/vault/openapi.yaml" "$PACKAGE_DIR/openapi.yaml"
+cp -R "$PACKAGE_ROOT_DIR/vault/deploy" "$PACKAGE_DIR/deploy"
+cp "$PACKAGE_ROOT_DIR"/vault/migrations/*.sql "$PACKAGE_DIR/migrations/"
+printf '%s\n' "$PACKAGE_UNIT_VERSION" >"$PACKAGE_DIR/.version"
+chmod 0755 "$PACKAGE_DIR/bin/yeying-vault" "$PACKAGE_DIR/scripts/"*.sh
+package_finish_artifact service vault
 package_finish

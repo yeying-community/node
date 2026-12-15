@@ -1,4 +1,6 @@
 import { mockClass } from './support/mockClass'
+import { Transaction, TypedDataEncoder, Wallet, hashMessage } from 'ethers'
+import { buildActionPayloadHash } from '../src/auth/actionSignature'
 
 const managerMocks = {
   getSession: vi.fn(),
@@ -12,6 +14,7 @@ const managerMocks = {
   getMaxMessageSeq: vi.fn(),
   queryMessages: vi.fn(),
   getSignRequest: vi.fn(),
+  completeSignRequest: vi.fn(),
   querySignRequests: vi.fn(),
   saveSignRequest: vi.fn(),
   saveAuditLog: vi.fn(),
@@ -41,6 +44,71 @@ vi.doMock('../src/domain/service/mpcEvents', () => ({
 }))
 
 const { MpcService } = await import('../src/domain/service/mpc')
+
+function configurePendingSignRequestFixture(
+  signer: Wallet,
+  payloadType: 'message' | 'transaction' | 'typed_data',
+  payload: Record<string, unknown>
+) {
+  let savedRequest: any = {
+    id: 'sign-request-1',
+    walletId: 'mpc-wallet-1',
+    sessionId: 'session-1',
+    initiator: signer.address,
+    payloadType,
+    payloadHash: buildActionPayloadHash(payload),
+    payloadJson: JSON.stringify(payload),
+    chainId: 1,
+    status: 'pending',
+    approvals: '[]',
+    signature: '',
+    resultJson: '{}',
+    completedAt: '',
+    createdAt: '1',
+  }
+  managerMocks.getSignRequest.mockImplementation(async () => savedRequest)
+  managerMocks.saveSignRequest.mockImplementation(async (request) => {
+    savedRequest = request
+    return request
+  })
+  managerMocks.completeSignRequest.mockImplementation(async (requestId, signature, resultJson, completedAt) => {
+    const current = await managerMocks.getSignRequest(requestId)
+    if (current.status === 'completed') {
+      if (current.signature.toLowerCase() === signature.toLowerCase()) return current
+      throw new Error('SIGN_REQUEST_ALREADY_COMPLETED')
+    }
+    if (current.status !== 'pending') throw new Error('SIGN_REQUEST_NOT_PENDING')
+    const completed = { ...current, status: 'completed', signature, resultJson, completedAt }
+    return await managerMocks.saveSignRequest(completed)
+  })
+  managerMocks.getSession.mockResolvedValue({
+    id: 'session-1',
+    name: '团队金库',
+    type: 'keygen',
+    walletId: 'mpc-wallet-1',
+    threshold: 2,
+    participants: JSON.stringify([signer.address]),
+    status: 'completed',
+    round: 1,
+    curve: 'secp256k1',
+    keyVersion: 1,
+    shareVersion: 1,
+    resultJson: JSON.stringify({ address: signer.address, publicKey: signer.signingKey.publicKey }),
+    createdAt: '1',
+    expiresAt: '',
+  })
+  managerMocks.listParticipants.mockResolvedValue([{
+    sessionId: 'session-1',
+    participantId: signer.address,
+    deviceId: 'device-1',
+    identity: `did:pkh:eth:${signer.address}`,
+    e2ePublicKey: 'x25519:key',
+    signingPublicKey: 'ed25519:key',
+    status: 'active',
+    joinedAt: '1',
+  }])
+  return savedRequest
+}
 
 describe('MpcService notifications', () => {
   beforeEach(() => {
@@ -83,6 +151,17 @@ describe('MpcService notifications', () => {
     managerMocks.getSignRequest.mockResolvedValue(null)
     managerMocks.querySignRequests.mockResolvedValue([])
     managerMocks.saveSignRequest.mockImplementation(async (request) => request)
+    managerMocks.completeSignRequest.mockImplementation(async (requestId, signature, resultJson, completedAt) => {
+      const current = await managerMocks.getSignRequest(requestId)
+      if (current.status === 'completed') {
+        if (current.signature.toLowerCase() === signature.toLowerCase()) return current
+        throw new Error('SIGN_REQUEST_ALREADY_COMPLETED')
+      }
+      if (current.status !== 'pending') throw new Error('SIGN_REQUEST_NOT_PENDING')
+      const completed = { ...current, status: 'completed', signature, resultJson, completedAt }
+      await managerMocks.saveSignRequest(completed)
+      return completed
+    })
     managerMocks.saveAuditLog.mockResolvedValue(undefined)
     notificationCreateMock.mockResolvedValue({ uid: 'notification-1' })
   })
@@ -529,61 +608,20 @@ describe('MpcService notifications', () => {
     }))
   })
 
-  it('completes MPC sign request for a participant', async () => {
-    const actor = '0x1111111111111111111111111111111111111111'
-    managerMocks.getSignRequest.mockResolvedValue({
-      id: 'sign-request-1',
-      walletId: 'mpc-wallet-1',
-      sessionId: 'session-1',
-      initiator: actor,
-      payloadType: 'message',
-      payloadHash: 'hash-1',
-      chainId: 0,
-      status: 'pending',
-      approvals: '[]',
-      signature: '',
-      resultJson: '{}',
-      completedAt: '',
-      createdAt: '1',
-    })
-    managerMocks.getSession.mockResolvedValue({
-      id: 'session-1',
-      name: '团队金库',
-      type: 'keygen',
-      walletId: 'mpc-wallet-1',
-      threshold: 1,
-      participants: JSON.stringify([actor]),
-      status: 'completed',
-      round: 1,
-      curve: 'secp256k1',
-      keyVersion: 2,
-      shareVersion: 2,
-      resultJson: '{"address":"0x9999999999999999999999999999999999999999","publicKey":"03abcdef"}',
-      createdAt: '1',
-      expiresAt: '',
-    })
-    managerMocks.listParticipants.mockResolvedValue([
-      {
-        sessionId: 'session-1',
-        participantId: actor,
-        deviceId: 'device-1',
-        identity: `did:pkh:eth:${actor}`,
-        e2ePublicKey: 'x25519:key',
-        signingPublicKey: 'ed25519:key',
-        status: 'active',
-        joinedAt: '1',
-      },
-    ])
+  it('verifies the signature against the message request and group address before completion', async () => {
+    const signer = Wallet.createRandom()
+    const payload = { message: 'hello', messageHex: hashMessage('hello') }
+    configurePendingSignRequestFixture(signer, 'message', payload)
     const service = new MpcService()
-
+    const signature = signer.signingKey.sign(payload.messageHex).serialized
     const request = await service.completeSignRequest(
       {
         requestId: 'sign-request-1',
-        participantId: actor,
-        signature: '0xmpcsig',
-        result: { signature: '0xmpcsig', recoveryId: 1 },
+        participantId: signer.address,
+        signature,
+        result: { signature, untrusted: 'must not be persisted' },
       },
-      actor
+      signer.address
     )
 
     expect(managerMocks.saveSignRequest).toHaveBeenCalledWith(expect.objectContaining({
@@ -591,16 +629,109 @@ describe('MpcService notifications', () => {
       walletId: 'mpc-wallet-1',
       sessionId: 'session-1',
       status: 'completed',
-      signature: '0xmpcsig',
-      resultJson: '{"signature":"0xmpcsig","recoveryId":1}',
+      signature,
+      resultJson: JSON.stringify({ signature }),
     }))
     expect(request).toEqual(expect.objectContaining({
       id: 'sign-request-1',
       status: 'completed',
-      signature: '0xmpcsig',
-      result: { signature: '0xmpcsig', recoveryId: 1 },
+      signature,
+      result: { signature },
     }))
     expect(request.completedAt).toBeTruthy()
+
+    const replay = await service.completeSignRequest({
+      requestId: 'sign-request-1',
+      participantId: signer.address,
+      signature,
+    }, signer.address)
+    expect(replay.signature).toBe(signature)
+    expect(managerMocks.saveSignRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects signatures for a different message and signatures from another address', async () => {
+    const signer = Wallet.createRandom()
+    const other = Wallet.createRandom()
+    const payload = { message: 'hello', messageHex: hashMessage('hello') }
+    configurePendingSignRequestFixture(signer, 'message', payload)
+    const service = new MpcService()
+    const wrongDigest = hashMessage('changed')
+    await expect(service.completeSignRequest({
+      requestId: 'sign-request-1',
+      participantId: signer.address,
+      signature: signer.signingKey.sign(wrongDigest).serialized,
+    }, signer.address)).rejects.toThrow('INVALID_SIGN_RESULT')
+    await expect(service.completeSignRequest({
+      requestId: 'sign-request-1',
+      participantId: signer.address,
+      signature: other.signingKey.sign(payload.messageHex).serialized,
+    }, signer.address)).rejects.toThrow('INVALID_SIGN_RESULT')
+    expect(managerMocks.saveSignRequest).not.toHaveBeenCalled()
+  })
+
+  it('does not replay a legacy completed request with an invalid stored signature', async () => {
+    const signer = Wallet.createRandom()
+    const other = Wallet.createRandom()
+    const payload = { message: 'hello', messageHex: hashMessage('hello') }
+    const request = configurePendingSignRequestFixture(signer, 'message', payload)
+    request.status = 'completed'
+    request.signature = other.signingKey.sign(payload.messageHex).serialized
+    const service = new MpcService()
+
+    await expect(service.completeSignRequest({
+      requestId: 'sign-request-1',
+      participantId: signer.address,
+      signature: request.signature,
+    }, signer.address)).rejects.toThrow('INVALID_SIGN_RESULT')
+    expect(managerMocks.completeSignRequest).not.toHaveBeenCalled()
+  })
+
+  it('rejects a sign request whose stored payload no longer matches its hash', async () => {
+    const signer = Wallet.createRandom()
+    const payload = { message: 'hello', messageHex: hashMessage('hello') }
+    const request = configurePendingSignRequestFixture(signer, 'message', payload)
+    request.payloadHash = 'tampered-payload-hash'
+    const service = new MpcService()
+    await expect(service.completeSignRequest({
+      requestId: 'sign-request-1',
+      participantId: signer.address,
+      signature: signer.signingKey.sign(payload.messageHex).serialized,
+    }, signer.address)).rejects.toThrow('SIGN_REQUEST_PAYLOAD_MISMATCH')
+    expect(managerMocks.completeSignRequest).not.toHaveBeenCalled()
+  })
+
+  it('verifies EIP-1559 transactions and EIP-712 typed-data requests', async () => {
+    const signer = Wallet.createRandom()
+    const service = new MpcService()
+    const transaction = Transaction.from({
+      type: 2,
+      chainId: 1,
+      nonce: 0,
+      gasLimit: 21000,
+      maxFeePerGas: 10,
+      maxPriorityFeePerGas: 2,
+      to: Wallet.createRandom().address,
+      value: 1,
+    })
+    const transactionPayload = { transaction: transaction.unsignedSerialized, messageHex: transaction.unsignedHash }
+    configurePendingSignRequestFixture(signer, 'transaction', transactionPayload)
+    const transactionSignature = signer.signingKey.sign(transactionPayload.messageHex).serialized
+    await expect(service.completeSignRequest({
+      requestId: 'sign-request-1', participantId: signer.address, signature: transactionSignature,
+    }, signer.address)).resolves.toMatchObject({ status: 'completed', signature: transactionSignature })
+
+    const domain = { name: 'MPC test', chainId: 1 }
+    const types = { Note: [{ name: 'text', type: 'string' }] }
+    const value = { text: 'hello' }
+    const typedPayload = {
+      domain, types, value,
+      messageHex: TypedDataEncoder.hash(domain, types, value),
+    }
+    configurePendingSignRequestFixture(signer, 'typed_data', typedPayload)
+    const typedSignature = signer.signingKey.sign(typedPayload.messageHex).serialized
+    await expect(service.completeSignRequest({
+      requestId: 'sign-request-1', participantId: signer.address, signature: typedSignature,
+    }, signer.address)).resolves.toMatchObject({ status: 'completed', signature: typedSignature })
   })
 
   it('lists MPC sign requests visible to a participant', async () => {
