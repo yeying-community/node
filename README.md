@@ -11,7 +11,7 @@ YeYing Node 是社区控制面，面向社区应用、钱包与 Agent Runtime �
 
 前端位于 `web/`，采用 Vue 3 + Vite；后端位于 `src/`，采用 Express + TypeScript + TypeORM。生产环境使用 PostgreSQL migration；MySQL 仅使用实体同步模式。
 
-密码管理器后端位于 [`vault/`](./vault/README.md)，是独立部署的 Rust 服务，提供端到端加密保险库的密文同步、设备管理、分享密钥信封、恢复密钥信封和审计控制面；它不保存用户主密码，也不负责浏览器自动填充。Node 发布 manifest 同时产出 `node-service`、`node-web` 和 `vault-service`。
+Node 发布 `node-service` 和 `node-web`。密码管理器后端由 [YeYing Vault](https://github.com/yeying-community/vault) 独立构建和发布。客户端通过 Node 的 `POST /api/v1/public/auth/vault/token` 获取短期访问令牌，再直接调用 Vault 服务。
 
 ## 本地开发
 
