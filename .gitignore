@@ -1,0 +1,23 @@
+node_modules
+package-lock.json
+dist
+run
+logs
+.idea
+data/log
+data/start.log
+.DS_Store
+config.js
+output
+scripts/backup.conf
+scripts/.passphrase-file
+
+# YeYing Project local task state
+/.project/
+
+# Legacy root-level state; migrate into .project/ when the task is closed.
+/.project-task
+/.project-*.json
+/.project-execution/
+/.project-execution-*/
+.playwright-cli

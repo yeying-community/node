@@ -1,0 +1,87 @@
+{
+  "name": "node",
+  "version": "1.0.2",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run",
+    "check:api-prefixes": "node scripts/check-api-prefixes.cjs",
+    "check:migrations": "node scripts/check-migration-registry.cjs",
+    "build": "rm -rf dist && tsc --project tsconfig.json",
+    "build:web": "npm --prefix web run build",
+    "build:all": "npm run build && npm run build:web",
+    "dev:secure": "node scripts/dev-secure.cjs",
+    "appstore:smoke-release": "node scripts/create-appstore-smoke-release.cjs",
+    "openapi:generate": "node scripts/generate-openapi.cjs",
+    "openapi:check": "node scripts/generate-openapi.cjs --check",
+    "secrets:init": "node scripts/init-secrets.cjs",
+    "secrets:set": "node scripts/set-secret.cjs",
+    "secrets:remove": "node scripts/remove-secret.cjs",
+    "secrets:unlock": "node scripts/unlock-secrets.cjs",
+    "secrets:verify": "node scripts/verify-secrets.cjs",
+    "admin:allow": "node scripts/admin-allow.cjs",
+    "audit:config": "node scripts/audit-config.cjs",
+    "identity:email:reset": "node scripts/reset-identity-email.cjs",
+    "package:release": "bash scripts/package.sh",
+    "start": "node dist/server.js",
+    "dev": "nodemon --watch 'src/**/*' -e ts --exec 'ts-node src/server.ts'"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@simplewebauthn/server": "^13.3.2",
+    "config": "^3.3.12",
+    "cors": "^2.8.5",
+    "ethers": "^6.16.0",
+    "express": "^5.1.0",
+    "fast-xml-parser": "^5.11.2",
+    "ioredis": "^5.4.2",
+    "ipaddr.js": "1.9.1",
+    "jsonwebtoken": "^9.0.3",
+    "logform": "^2.7.0",
+    "luxon": "^3.5.0",
+    "mysql2": "^3.23.1",
+    "nodemailer": "10.2.1",
+    "pg": "^8.13.1",
+    "reflect-metadata": "^0.2.2",
+    "siwe": "^3.0.0",
+    "typeorm": "1.1.1",
+    "uuid": "^11.0.3",
+    "winston": "^3.17.0",
+    "winston-daily-rotate-file": "^5.0.0"
+  },
+  "devDependencies": {
+    "@emnapi/core": "^1.10.0",
+    "@emnapi/runtime": "^1.10.0",
+    "@types/config": "^3.3.5",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.3",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/luxon": "^3.4.2",
+    "@types/node": "^22.10.1",
+    "@types/nodemailer": "^7.0.12",
+    "nodemon": "^3.1.10",
+    "prettier": "^3.4.2",
+    "ts-node": "^10.9.2",
+    "ts-proto": "^2.7.2",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.2",
+    "yaml": "^2.9.0"
+  },
+  "overrides": {
+    "qs": "6.16.1",
+    "proxy-addr": "2.0.8",
+    "glob": {
+      "minimatch": {
+        "brace-expansion": "2.1.7"
+      }
+    },
+    "file-stream-rotator": {
+      "moment": "2.31.0"
+    },
+    "ethers": {
+      "ws": "8.23.1"
+    }
+  }
+}

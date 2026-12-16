@@ -1,0 +1,757 @@
+<template>
+    <div class="header">
+        <div class="left">
+            <img @click="go('/')" class="w-24 h-6 pr-4 border-r" src="../../assets/img/logo.svg"/>
+        </div>
+        <div class="center">
+            <el-input
+                v-if="showMarketSearch"
+                v-model="marketKeyword"
+                size="large"
+                class="market-search"
+                :placeholder="$t('header_market_search_placeholder')"
+                @keyup.enter="submitMarketSearch"
+            >
+                <template #suffix>
+                    <el-icon class="search-icon" @click="submitMarketSearch">
+                        <Search />
+                    </el-icon>
+                </template>
+            </el-input>
+        </div>
+        <div class="account">
+            <Language />
+            <button
+                v-if="showDevEntry"
+                type="button"
+                class="dev-entry-btn"
+                @click="goDeveloperEntry"
+            >
+                {{ devEntryText }}
+            </button>
+            <el-tooltip :content="$t('header_help_doc')" placement="bottom" :show-after="250">
+                <button
+                    type="button"
+                    class="help-link-btn"
+                    :aria-label="$t('header_open_help_doc')"
+                    @click="openHelpDoc"
+                >
+                    <el-icon><QuestionFilled /></el-icon>
+                </button>
+            </el-tooltip>
+            <el-popover
+                v-model="notificationVisible"
+                placement="bottom-end"
+                :width="360"
+                trigger="click"
+                popper-class="notification-popover"
+                @show="handleNotificationOpen"
+            >
+                <template #reference>
+                    <button
+                        type="button"
+                        class="notification-btn"
+                        :aria-label="$t('header_notification_center')"
+                    >
+                        <el-badge :hidden="unreadCount <= 0" :value="unreadBadgeText" :max="99">
+                            <el-icon><BellFilled /></el-icon>
+                        </el-badge>
+                    </button>
+                </template>
+                <div class="notification-panel">
+                    <div class="notification-panel-head">
+                        <span class="notification-title">{{ $t('header_notification_title') }}</span>
+                        <div class="notification-head-actions">
+                            <span class="notification-summary">{{ unreadCount > 0 ? `${unreadCount} ${$t('header_notification_unread_suffix')}` : $t('header_notification_summary_done') }}</span>
+                            <button
+                                type="button"
+                                class="notification-view-all-btn"
+                                @click.stop="openNotificationCenter"
+                            >
+                                {{ $t('header_notification_view_all') }}
+                            </button>
+                        </div>
+                    </div>
+                    <div class="notification-list">
+                        <div v-if="notificationLoading" class="notification-empty">{{ $t('header_notification_loading') }}</div>
+                        <div v-else-if="notifications.length === 0" class="notification-empty">{{ $t('header_notification_empty') }}</div>
+                        <button
+                            v-for="item in notifications"
+                            :key="item.notificationUid"
+                            type="button"
+                            class="notification-item"
+                            :class="{ unread: !item.isRead }"
+                            @click="handleNotificationItemClick(item)"
+                        >
+                            <span class="notification-marker" :class="{ unread: !item.isRead }"></span>
+                            <div class="notification-body">
+                                <div class="notification-item-head">
+                                    <span class="notification-item-title">{{ item.title || '-' }}</span>
+                                    <span class="notification-item-time">{{ formatNotificationTime(item.createdAt) }}</span>
+                                </div>
+                                <div class="notification-item-text">{{ item.body || notificationTypeLabel(item.type) }}</div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            </el-popover>
+            <el-dropdown
+                v-if="shortAddress"
+                trigger="click"
+                placement="bottom-end"
+                @command="handleAccountCommand"
+            >
+                <span class="account-trigger">
+                    <el-tooltip :content="fullAddress" placement="bottom" :show-after="200">
+                        <span class="account-text">{{ shortAddress }}</span>
+                    </el-tooltip>
+                    <button
+                        type="button"
+                        class="copy-address-btn"
+                        :aria-label="copyIconLabel"
+                        @click.stop.prevent="copyCurrentAddress"
+                    >
+                        <el-icon v-if="isAddressCopied"><Check /></el-icon>
+                        <el-icon v-else><DocumentCopy /></el-icon>
+                    </button>
+                    <span class="account-arrow" aria-hidden="true">
+                        <el-icon><CaretBottom /></el-icon>
+                    </span>
+                </span>
+                <template #dropdown>
+                        <el-dropdown-menu>
+                            <el-dropdown-item command="logout">{{ $t('header_logout') }}</el-dropdown-item>
+                        </el-dropdown-menu>
+                </template>
+            </el-dropdown>
+            <span v-else>--</span>
+        </div>
+    </div>
+</template>
+<script lang="ts" setup>
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import dayjs from 'dayjs'
+import { BellFilled, CaretBottom, Check, DocumentCopy, QuestionFilled, Search } from '@element-plus/icons-vue'
+import { apiUrl } from '@/plugins/api'
+import { getCurrentAccount, getStoredAuthToken, logoutSiweSession } from '@/plugins/auth'
+import $notification, { type NotificationListItem, type NotificationStreamPayload } from '@/plugins/notification'
+import { getNotificationTypeLabel } from '@/plugins/notificationMeta'
+import { notifyError, notifySuccess } from '@/utils/message'
+import Language from '@/components/common/Language.vue'
+
+type Envelope<T> = {
+    code?: number
+    message?: string
+    data?: T
+}
+
+const router = useRouter();
+const route = useRoute()
+const { proxy } = getCurrentInstance()!
+const { $t } = proxy
+const currentAccount = ref<string | null>(null)
+const isAddressCopied = ref(false)
+const marketKeyword = ref('')
+const notificationVisible = ref(false)
+const notificationLoading = ref(false)
+const unreadCount = ref(0)
+const notifications = ref<NotificationListItem[]>([])
+const notificationListDirty = ref(false)
+let notificationStream: { close: () => Promise<void> } | null = null
+let notificationErrorShown = false
+let copiedTimer: number | null = null
+
+async function writeClipboardText(value: string) {
+    const normalized = String(value || '').trim()
+    if (!normalized) {
+        return false
+    }
+    if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(normalized)
+        return true
+    }
+    const textarea = document.createElement('textarea')
+    textarea.value = normalized
+    textarea.setAttribute('readonly', 'readonly')
+    textarea.style.position = 'fixed'
+    textarea.style.left = '-9999px'
+    document.body.appendChild(textarea)
+    textarea.select()
+    const copied = document.execCommand('copy')
+    document.body.removeChild(textarea)
+    return copied
+}
+
+const go = async (url: string) => {
+    try {
+        await router.push(url)
+    } catch (error) {
+        notifyError(`页面跳转失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+}
+
+const showDevEntry = computed(() => String(route.path || '').startsWith('/market'))
+const showMarketSearch = computed(() => route.name === 'appCenter')
+const devEntryText = computed(() => String($t(showMarketSearch.value ? 'header_dev_center' : 'header_back_app_center')))
+
+const submitMarketSearch = () => {
+    if (!showMarketSearch.value) {
+        return
+    }
+    const keyword = String(marketKeyword.value || '').trim()
+    router.replace({
+        path: '/market/',
+        query: keyword ? { keyword } : {}
+    })
+}
+
+const goDeveloperEntry = async () => {
+    try {
+        if (showMarketSearch.value) {
+            await router.push('/market/dev/my-apps')
+            return
+        }
+        await router.push('/market/')
+    } catch (error) {
+        notifyError(`页面跳转失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+}
+
+function openHelpDoc() {
+    window.open('/help.html', '_blank', 'noopener,noreferrer')
+}
+
+function hasAuthToken() {
+    return !!getStoredAuthToken()
+}
+
+function notificationTypeLabel(type: string) {
+    return getNotificationTypeLabel((key) => String($t(key)), type)
+}
+
+function formatNotificationTime(value: string) {
+    const parsed = dayjs(String(value || '').trim())
+    if (!parsed.isValid()) {
+        return '-'
+    }
+    return parsed.format('MM-DD HH:mm')
+}
+
+async function loadUnreadCount() {
+    if (!hasAuthToken()) {
+        unreadCount.value = 0
+        return
+    }
+    const result = await $notification.unreadCount()
+    unreadCount.value = Number(result.unreadCount || 0)
+}
+
+async function loadNotifications() {
+    if (!hasAuthToken()) {
+        notifications.value = []
+        unreadCount.value = 0
+        return
+    }
+    notificationLoading.value = true
+    try {
+        const result = await $notification.list({ page: 1, pageSize: 20 })
+        notifications.value = Array.isArray(result.items) ? result.items : []
+        notificationListDirty.value = false
+    } finally {
+        notificationLoading.value = false
+    }
+}
+
+async function openNotificationCenter() {
+    notificationVisible.value = false
+    await router.push('/market/dev/notifications')
+}
+
+async function handleNotificationItemClick(item: NotificationListItem) {
+    if (!item.isRead) {
+        try {
+            await $notification.markRead(item.notificationUid)
+            item.isRead = true
+            item.readAt = dayjs().toISOString()
+            unreadCount.value = Math.max(0, unreadCount.value - 1)
+        } catch (error) {
+            notifyError(`${$t('header_notification_mark_failed')}：${error}`)
+        }
+    }
+    notificationVisible.value = false
+    await router.push({
+        path: '/market/dev/notifications',
+        query: {
+            uid: item.notificationUid
+        }
+    })
+}
+
+async function handleNotificationOpen() {
+    await loadUnreadCount()
+    if (notificationListDirty.value || notifications.value.length === 0) {
+        try {
+            await loadNotifications()
+        } catch (error) {
+            notifyError(`${$t('header_notification_load_failed')}：${error}`)
+        }
+    }
+}
+
+async function handleMarkAllRead() {
+    if (unreadCount.value <= 0) {
+        return
+    }
+    try {
+        await $notification.markAllRead()
+        unreadCount.value = 0
+        notifications.value = notifications.value.map((item) => ({
+            ...item,
+            isRead: true,
+            readAt: item.readAt || dayjs().toISOString()
+        }))
+    } catch (error) {
+        notifyError(`${$t('header_notification_read_all_failed')}：${error}`)
+    }
+}
+
+function applyNotificationEvent(event: string, data: NotificationStreamPayload) {
+    if (event === 'unread-count' && 'unreadCount' in data) {
+        unreadCount.value = Number(data.unreadCount || 0)
+        return
+    }
+    if ((event === 'notification.created' || event === 'notification.read') && 'unreadCount' in data) {
+        unreadCount.value = Number(data.unreadCount || 0)
+    }
+    if (event === 'notification.created' || event === 'notification.read') {
+        notificationListDirty.value = true
+        if (notificationVisible.value) {
+            void loadNotifications()
+        }
+    }
+}
+
+function ensureNotificationStream() {
+    if (notificationStream || !hasAuthToken()) {
+        return
+    }
+    notificationStream = $notification.openStream({
+        onEvent: (event, data) => {
+            applyNotificationEvent(event, data)
+        },
+        onError: (error) => {
+            if (notificationErrorShown) {
+                return
+            }
+            notificationErrorShown = true
+            notifyError(`${$t('header_notification_stream_failed')}：${error instanceof Error ? error.message : String(error)}`)
+        }
+    })
+}
+
+async function closeNotificationStream() {
+    if (notificationStream) {
+        const stream = notificationStream
+        notificationStream = null
+        await stream.close()
+    }
+}
+
+async function copyCurrentAddress() {
+    const address = String(currentAccount.value || '').trim()
+    if (!address || isAddressCopied.value) {
+        return
+    }
+    try {
+        const copied = await writeClipboardText(address)
+        if (!copied) {
+            notifyError(String($t('header_copy_address_failed')))
+            return
+        }
+        isAddressCopied.value = true
+        if (copiedTimer !== null) {
+            window.clearTimeout(copiedTimer)
+        }
+        copiedTimer = window.setTimeout(() => {
+            isAddressCopied.value = false
+            copiedTimer = null
+        }, 1200)
+    } catch (error) {
+        notifyError(`${$t('header_copy_address_failed')}：${error instanceof Error ? error.message : String(error)}`)
+    }
+}
+
+async function parseEnvelope<T>(response: Response, fallbackMessage: string): Promise<T> {
+    const text = await response.text()
+    let parsed: Envelope<T> | null = null
+    if (text) {
+        try {
+            parsed = JSON.parse(text) as Envelope<T>
+        } catch {
+            throw new Error(`${fallbackMessage}：${text}`)
+        }
+    }
+    if (!response.ok) {
+        throw new Error(parsed?.message || `${fallbackMessage}：${response.status}`)
+    }
+    if (!parsed || parsed.code !== 0) {
+        throw new Error(parsed?.message || fallbackMessage)
+    }
+    return parsed.data as T
+}
+
+async function copyText(value: string, label: string) {
+    const normalized = String(value || '').trim()
+    if (!normalized) {
+        return
+    }
+    const copied = await writeClipboardText(normalized)
+    if (!copied) {
+        notifyError(`${label} ${$t('header_copy_failed_suffix')}`)
+        return
+    }
+    notifySuccess(`${label} ${$t('header_copy_suffix')}`)
+}
+
+const handleAccountCommand = async (command: string | number | object) => {
+    const action = String(command)
+    if (action !== 'logout') {
+        return
+    }
+    await closeNotificationStream()
+    await logoutSiweSession({ redirect: false })
+    currentAccount.value = null
+    notifications.value = []
+    unreadCount.value = 0
+    await router.push('/')
+}
+
+const shortAddress = computed(() => {
+    if (!currentAccount.value) {
+        return ''
+    }
+    const address = currentAccount.value
+    if (address.length <= 10) {
+        return address
+    }
+    return `${address.slice(0, 6)}...${address.slice(-4)}`
+})
+
+const fullAddress = computed(() => String(currentAccount.value || '').trim())
+const copyIconLabel = computed(() => String($t(isAddressCopied.value ? 'header_address_copied' : 'header_copy_full_address')))
+const unreadBadgeText = computed(() => {
+    if (unreadCount.value <= 0) {
+        return ''
+    }
+    return unreadCount.value > 99 ? '99+' : String(unreadCount.value)
+})
+
+const handleAccountChanged = (event: Event) => {
+    const detail = (event as CustomEvent).detail
+    currentAccount.value = detail?.account ?? getCurrentAccount()
+    notificationErrorShown = false
+    void closeNotificationStream()
+    if (currentAccount.value) {
+        notificationListDirty.value = true
+        void loadUnreadCount()
+        ensureNotificationStream()
+        return
+    }
+    notifications.value = []
+    unreadCount.value = 0
+    notificationListDirty.value = false
+}
+
+onMounted(() => {
+    currentAccount.value = getCurrentAccount()
+    window.addEventListener('wallet:accountChanged', handleAccountChanged)
+    if (currentAccount.value && hasAuthToken()) {
+        notificationListDirty.value = true
+        void loadUnreadCount()
+        ensureNotificationStream()
+    }
+})
+
+watch(
+    [() => route.name, () => route.query.keyword],
+    ([nextName, nextKeyword]) => {
+        if (nextName !== 'appCenter') {
+            return
+        }
+        if (!showMarketSearch.value) {
+            return
+        }
+        marketKeyword.value = String(nextKeyword || '')
+    },
+    { immediate: true }
+)
+
+onBeforeUnmount(() => {
+    window.removeEventListener('wallet:accountChanged', handleAccountChanged)
+    void closeNotificationStream()
+    if (copiedTimer !== null) {
+        window.clearTimeout(copiedTimer)
+        copiedTimer = null
+    }
+})
+
+</script>
+<style scoped lang="less">
+.header{
+    padding: 1rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid #e5e7eb;
+    .left{
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .center{
+        flex: 1;
+        display: flex;
+        justify-content: center;
+        .market-search{
+            width: 560px;
+            max-width: 100%;
+        }
+    }
+    .account{
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        color: rgba(0,0,0,0.85);
+        .dev-entry-btn{
+            height: 28px;
+            border: 1px solid rgba(0,0,0,0.12);
+            border-radius: 8px;
+            padding: 0 10px;
+            background: white;
+            color: rgba(0,0,0,0.72);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            &:hover{
+                border-color: rgba(0,0,0,0.2);
+                color: rgba(0,0,0,0.88);
+            }
+        }
+        .help-link-btn{
+            width: 24px;
+            height: 24px;
+            border: none;
+            border-radius: 999px;
+            background: transparent;
+            color: rgba(0,0,0,0.38);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color 0.2s ease, background-color 0.2s ease;
+            &:hover{
+                color: rgba(0,0,0,0.62);
+                background: rgba(0,0,0,0.05);
+            }
+        }
+        .help-link-btn:focus-visible{
+            outline: 2px solid rgba(0,0,0,0.14);
+            outline-offset: 1px;
+        }
+        .notification-btn{
+            min-width: 30px;
+            height: 30px;
+            border: none;
+            border-radius: 999px;
+            background: transparent;
+            color: rgba(0,0,0,0.5);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color 0.2s ease, background-color 0.2s ease;
+            &:hover{
+                color: rgba(0,0,0,0.76);
+                background: rgba(0,0,0,0.05);
+            }
+        }
+        .account-trigger{
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            user-select: none;
+            padding: 4px 8px;
+            border-radius: 10px;
+            transition: background-color 0.2s ease;
+            &:hover{
+                background: rgba(0,0,0,0.04);
+            }
+        }
+        .account-text{
+            line-height: 1;
+        }
+        .copy-address-btn{
+            width: 20px;
+            height: 20px;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: rgba(0,0,0,0.45);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color 0.2s ease, background-color 0.2s ease;
+            &:hover{
+                color: rgba(0,0,0,0.8);
+                background: rgba(0,0,0,0.08);
+            }
+        }
+        .copy-address-btn:focus-visible{
+            outline: 2px solid rgba(0,0,0,0.15);
+            outline-offset: 1px;
+        }
+        .account-arrow{
+            display: inline-flex;
+            align-items: center;
+            font-size: 12px;
+            color: rgba(0,0,0,0.45);
+        }
+    }
+}
+
+:deep(.notification-popover){
+    padding: 0 !important;
+    border-radius: 14px !important;
+    overflow: hidden;
+}
+
+.notification-panel{
+    background: #fff;
+}
+
+.notification-list{
+    max-height: min(520px, calc(100dvh - 180px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.notification-panel-head{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.notification-head-actions{
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.notification-title{
+    font-size: 14px;
+    font-family: var(--app-font-display);
+    font-weight: 600;
+    color: rgba(15, 23, 42, 0.92);
+}
+
+.notification-summary{
+    font-size: 12px;
+    color: rgba(15, 23, 42, 0.45);
+}
+
+.notification-view-all-btn{
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-size: 12px;
+    color: rgba(22, 119, 255, 1);
+    cursor: pointer;
+}
+
+.notification-empty{
+    padding: 28px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: rgba(15, 23, 42, 0.42);
+}
+
+.notification-item{
+    width: 100%;
+    border: none;
+    border-top: 1px solid rgba(15, 23, 42, 0.06);
+    background: transparent;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 16px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+    &:hover{
+        background: rgba(15, 23, 42, 0.03);
+    }
+}
+
+.notification-marker{
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    margin-top: 7px;
+    flex: 0 0 7px;
+    background: transparent;
+    &.unread{
+        background: #f97316;
+    }
+}
+
+.notification-body{
+    min-width: 0;
+    flex: 1;
+}
+
+.notification-item-head{
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.notification-item-title{
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: rgba(15, 23, 42, 0.9);
+    font-weight: 500;
+}
+
+.notification-item-time{
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: rgba(15, 23, 42, 0.4);
+}
+
+.notification-item-text{
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgba(15, 23, 42, 0.55);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+@media (max-width: 992px) {
+    .header{
+        .center{
+            display: none;
+        }
+    }
+}
+</style>

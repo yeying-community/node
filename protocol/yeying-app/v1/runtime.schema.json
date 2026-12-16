@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yeying.community/protocol/yeying-app/v1/runtime.schema.json",
+  "title": "YeYing Application Runtime",
+  "type": "object",
+  "required": ["api_version", "kind", "app_id", "version", "image", "service", "healthcheck"],
+  "properties": {
+    "api_version": { "const": "yeying.app/v1" },
+    "kind": { "const": "Runtime" },
+    "app_id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$" },
+    "version": { "type": "string" },
+    "image": { "type": "string", "pattern": "^[^\\s]+@sha256:[a-f0-9]{64}$" },
+    "service": {
+      "type": "object",
+      "required": ["name", "container_port", "host_port", "route_prefix"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+        "container_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "host_port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+        "route_prefix": { "type": "string", "pattern": "^/apps/[a-z][a-z0-9-]{1,63}/$" }
+      },
+      "additionalProperties": false
+    },
+    "healthcheck": {
+      "type": "object",
+      "required": ["protocol", "path", "timeout_seconds"],
+      "properties": {
+        "protocol": { "enum": ["http", "https"] },
+        "path": { "type": "string", "pattern": "^/" },
+        "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 300 },
+        "success_codes": { "type": "array", "items": { "type": "integer", "minimum": 100, "maximum": 599 } }
+      },
+      "additionalProperties": false
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["capability", "required"],
+        "properties": {
+          "capability": { "enum": ["project-api", "mysql", "redis", "manticore", "object-storage"] },
+          "required": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "environment": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "from_env", "required"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$" },
+          "from_env": { "enum": ["APP_URL", "DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD", "DB_PREFIX", "REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD", "SEARCH_HOST", "SEARCH_PORT", "S3_ENDPOINT", "S3_BUCKET", "S3_PREFIX", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] },
+          "required": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

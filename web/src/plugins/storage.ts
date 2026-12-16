@@ -1,0 +1,55 @@
+import { createWebDavClient, type WebDavClient } from "@yeying-community/web3-bs";
+import { notifyError } from "@/utils/message";
+import { authWebDavFetch } from "@/plugins/auth";
+
+class StorageClient {
+  private client: WebDavClient | null = null;
+
+  private normalizeBase(base?: string) {
+    if (!base) return "";
+    return base.replace(/\/+$/, "");
+  }
+
+  private normalizePrefix(prefix?: string) {
+    if (!prefix || prefix === "/") return "";
+    let next = prefix.startsWith("/") ? prefix : `/${prefix}`;
+    next = next.replace(/\/+$/, "");
+    return next;
+  }
+
+  private async ensureClient() {
+    if (!this.client) {
+      const baseUrl = this.normalizeBase(import.meta.env.VITE_WEBDAV_BASE_URL);
+      if (!baseUrl) {
+        throw new Error("缺少 WebDAV 服务地址配置 VITE_WEBDAV_BASE_URL");
+      }
+      const prefix = this.normalizePrefix(import.meta.env.VITE_WEBDAV_PREFIX);
+      this.client = createWebDavClient({
+        baseUrl,
+        prefix,
+        fetcher: async (input, init) => await authWebDavFetch(input, init),
+      });
+    }
+    return this.client;
+  }
+
+  getPublicUrl(filename: string) {
+    const baseUrl = this.normalizeBase(import.meta.env.VITE_WEBDAV_BASE_URL);
+    const prefix = this.normalizePrefix(import.meta.env.VITE_WEBDAV_PREFIX);
+    const fallback = `${baseUrl}${prefix}`;
+    const base = this.normalizeBase(import.meta.env.VITE_WEBDAV_PUBLIC_BASE || fallback);
+    return `${base}/${encodeURIComponent(filename)}`;
+  }
+
+  async uploadFile(file: Blob, filename: string) {
+    try {
+      const client = await this.ensureClient();
+      await client.upload(`/${filename}`, file, file.type || "application/octet-stream");
+      return this.getPublicUrl(filename);
+    } catch (error) {
+      notifyError(`上传失败：${error}`);
+    }
+  }
+}
+
+export default new StorageClient();
