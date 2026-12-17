@@ -4,8 +4,8 @@ const managerMock = vi.hoisted(() => ({
   countActivePasskeys: vi.fn(),
   listKeyRecords: vi.fn(),
   getKeyRecord: vi.fn(),
-  saveKeyRecord: vi.fn(),
-  deleteKeyRecord: vi.fn(),
+  saveKeyRecordAtVersion: vi.fn(),
+  deleteKeyRecordAtVersion: vi.fn(),
 }))
 
 vi.mock('../src/domain/manager/custody', () => ({
@@ -24,7 +24,7 @@ describe('CustodyService', () => {
     managerMock.countActivePasskeys.mockResolvedValue(0)
     managerMock.listKeyRecords.mockResolvedValue([])
     managerMock.getKeyRecord.mockResolvedValue(null)
-    managerMock.saveKeyRecord.mockImplementation(async (record) => record)
+    managerMock.saveKeyRecordAtVersion.mockImplementation(async (record) => record)
   })
 
   it('rejects custody writes when no active passkey is bound', async () => {
@@ -37,7 +37,7 @@ describe('CustodyService', () => {
       }),
     ).rejects.toThrow('PASSKEY_REQUIRED')
 
-    expect(managerMock.saveKeyRecord).not.toHaveBeenCalled()
+    expect(managerMock.saveKeyRecordAtVersion).not.toHaveBeenCalled()
   })
 
   it('stores encrypted custody data after passkey binding', async () => {
@@ -50,6 +50,7 @@ describe('CustodyService', () => {
       address: '0xAbC0000000000000000000000000000000000001',
       ciphertext: 'encrypted-secret',
       metadata: { version: 1 },
+      expectedUpdatedAt: '2026-09-12T11:30:48.788Z',
     })
 
     expect(saved).toMatchObject({
@@ -59,7 +60,33 @@ describe('CustodyService', () => {
       metadata: { version: 1 },
     })
     expect(saved.ciphertext).toBeUndefined()
-    expect(managerMock.saveKeyRecord).toHaveBeenCalledOnce()
+    expect(managerMock.saveKeyRecordAtVersion).toHaveBeenCalledOnce()
+    expect(managerMock.saveKeyRecordAtVersion.mock.calls[0][1]).toBe('2026-09-12T11:30:48.788Z')
+  })
+
+  it('allows a first backup upload without a cloud version', async () => {
+    managerMock.countActivePasskeys.mockResolvedValue(1)
+    const service = new CustodyService()
+
+    await service.upsertRecord('0xAbC0000000000000000000000000000000000001', {
+      walletId: 'wallet-new',
+      ciphertext: 'encrypted-secret',
+    })
+
+    expect(managerMock.saveKeyRecordAtVersion).toHaveBeenCalledOnce()
+    expect(managerMock.saveKeyRecordAtVersion.mock.calls[0][1]).toBeUndefined()
+  })
+
+  it('rejects a stale cloud version without saving the record', async () => {
+    managerMock.countActivePasskeys.mockResolvedValue(1)
+    managerMock.saveKeyRecordAtVersion.mockRejectedValue(new Error('CUSTODY_RECORD_CONFLICT'))
+    const service = new CustodyService()
+
+    await expect(service.upsertRecord('0xAbC0000000000000000000000000000000000001', {
+      walletId: 'wallet-1',
+      ciphertext: 'encrypted-secret',
+      expectedUpdatedAt: '2026-09-01T12:52:27.415Z',
+    })).rejects.toThrow('CUSTODY_RECORD_CONFLICT')
   })
 
   it('reports passkey and custody record status without returning ciphertext', async () => {

@@ -50,15 +50,75 @@ export class CustodyManager {
     })
   }
 
-  async saveKeyRecord(record: CustodyKeyRecordDO): Promise<CustodyKeyRecordDO> {
-    return await this.keyRecordRepository.save(record)
+  async saveKeyRecordAtVersion(
+    record: CustodyKeyRecordDO,
+    expectedUpdatedAt?: string,
+  ): Promise<CustodyKeyRecordDO> {
+    const ds = SingletonDataSource.get()
+    try {
+      return await ds.transaction(async (manager) => {
+        const repository = manager.getRepository(CustodyKeyRecordDO)
+        const existing = await repository.findOne({
+          where: {
+            subjectType: record.subjectType,
+            subjectId: record.subjectId,
+            walletId: record.walletId,
+          },
+          lock: { mode: 'pessimistic_write' },
+        })
+
+        if (existing) {
+          if (!expectedUpdatedAt || existing.updatedAt !== expectedUpdatedAt) {
+            throw new Error('CUSTODY_RECORD_CONFLICT')
+          }
+          // updatedAt is the optimistic-lock token and is stored as text.
+          // Guarantee strict monotonicity even when two saves land in the
+          // same millisecond, otherwise a stale device could reuse the token.
+          const previousUpdatedAt = Date.parse(existing.updatedAt)
+          const nextUpdatedAt = new Date(
+            Math.max(Date.now(), Number.isFinite(previousUpdatedAt) ? previousUpdatedAt + 1 : 0),
+          ).toISOString()
+          Object.assign(existing, record, {
+            uid: existing.uid,
+            createdAt: existing.createdAt,
+            updatedAt: nextUpdatedAt,
+            lastVerifiedAt: nextUpdatedAt,
+          })
+          return await repository.save(existing)
+        }
+
+        if (expectedUpdatedAt) {
+          throw new Error('CUSTODY_RECORD_CONFLICT')
+        }
+        return await repository.save(record)
+      })
+    } catch (error) {
+      if (isUniqueConstraintViolation(error)) {
+        throw new Error('CUSTODY_RECORD_CONFLICT')
+      }
+      throw error
+    }
   }
 
-  async deleteKeyRecord(subject: string, walletId: string): Promise<void> {
-    await this.keyRecordRepository.delete({
-      subjectType: 'wallet_address',
-      subjectId: subject,
-      walletId,
+  async deleteKeyRecordAtVersion(subject: string, walletId: string, expectedUpdatedAt?: string): Promise<void> {
+    await SingletonDataSource.get().transaction(async (manager) => {
+      const repository = manager.getRepository(CustodyKeyRecordDO)
+      const existing = await repository.findOne({
+        where: { subjectType: 'wallet_address', subjectId: subject, walletId },
+        lock: { mode: 'pessimistic_write' },
+      })
+      if (!existing) return
+      if (!expectedUpdatedAt || existing.updatedAt !== expectedUpdatedAt) {
+        throw new Error('CUSTODY_RECORD_CONFLICT')
+      }
+      await repository.remove(existing)
     })
   }
+}
+
+function isUniqueConstraintViolation(error: unknown): boolean {
+  const candidate = error as { code?: unknown; driverError?: { code?: unknown }; cause?: { code?: unknown } }
+  return candidate?.code === '23505'
+    || candidate?.driverError?.code === '23505'
+    || candidate?.cause?.code === '23505'
 }

@@ -21,6 +21,8 @@ function mapCustodyError(error: unknown): { status: number; message: string } {
       return { status: 400, message: 'Missing ciphertext' }
     case 'PASSKEY_REQUIRED':
       return { status: 403, message: 'Passkey binding required before enabling custody' }
+    case 'CUSTODY_RECORD_CONFLICT':
+      return { status: 409, message: 'CUSTODY_RECORD_CONFLICT' }
     case 'CUSTODY_RECORD_NOT_FOUND':
       return { status: 404, message: 'Custody record not found' }
     case 'Missing access token':
@@ -114,6 +116,7 @@ export function registerPublicCustodyRoutes(app: Express) {
         address: req.body?.address,
         ciphertext: req.body?.ciphertext,
         metadata: req.body?.metadata,
+        expectedUpdatedAt: req.body?.expectedUpdatedAt,
       })
       const status = await service.getStatus(address)
       res.json(ok({ record, status }))
@@ -128,7 +131,7 @@ export function registerPublicCustodyRoutes(app: Express) {
       const address = requireUserAddress()
       await ensureUserActive(address)
       await ensureUserCanWriteBusinessData(address)
-      const result = await service.deleteRecord(address, req.params.walletId)
+      const result = await service.deleteRecord(address, req.params.walletId, req.body?.expectedUpdatedAt)
       res.json(ok(result))
     } catch (error) {
       const mapped = mapCustodyError(error)
