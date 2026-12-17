@@ -19,6 +19,7 @@ export type UpsertCustodyKeyRecordInput = {
   address?: string
   ciphertext: string
   metadata?: unknown
+  expectedUpdatedAt?: string
 }
 
 function normalizeSubject(input: unknown): string {
@@ -79,6 +80,7 @@ export class CustodyService {
     return {
       subject,
       passkeyBound: passkeyCount > 0,
+      versionedWrites: true,
       passkeyCount,
       enabled: records.length > 0,
       recordCount: records.length,
@@ -131,8 +133,8 @@ export class CustodyService {
     }
 
     const now = getCurrentUtcString()
-    const existing = await this.manager.getKeyRecord(subject, walletId)
-    const record = existing || new CustodyKeyRecordDO()
+    const expectedUpdatedAt = String(input.expectedUpdatedAt || '').trim() || undefined
+    const record = new CustodyKeyRecordDO()
     record.subjectType = 'wallet_address'
     record.subjectId = subject
     record.walletId = walletId
@@ -140,15 +142,15 @@ export class CustodyService {
     record.address = String(input.address || '').trim().toLowerCase()
     record.ciphertext = ciphertext
     record.metadataJson = stringifyMetadata(input.metadata)
-    record.createdAt = existing?.createdAt || now
+    record.createdAt = now
     record.updatedAt = now
     record.lastVerifiedAt = now
 
-    const saved = await this.manager.saveKeyRecord(record)
+    const saved = await this.manager.saveKeyRecordAtVersion(record, expectedUpdatedAt)
     return toView(saved, false)
   }
 
-  async deleteRecord(subjectInput: unknown, walletIdInput: unknown) {
+  async deleteRecord(subjectInput: unknown, walletIdInput: unknown, expectedUpdatedAtInput?: unknown) {
     const subject = normalizeSubject(subjectInput)
     const walletId = String(walletIdInput || '').trim()
     if (!subject) {
@@ -157,7 +159,8 @@ export class CustodyService {
     if (!walletId) {
       throw new Error('MISSING_WALLET_ID')
     }
-    await this.manager.deleteKeyRecord(subject, walletId)
+    const expectedUpdatedAt = String(expectedUpdatedAtInput || '').trim() || undefined
+    await this.manager.deleteKeyRecordAtVersion(subject, walletId, expectedUpdatedAt)
     const status = await this.getStatus(subject)
     return { deleted: true, status }
   }

@@ -2152,6 +2152,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyDeleteRequest"
   /api/v1/public/custody/recovery/secrets:
     get:
       tags:
@@ -4124,6 +4130,9 @@ components:
           type: boolean
         passkeyCount:
           type: integer
+        versionedWrites:
+          type: boolean
+          description: 更新和删除必须匹配客户端持有的记录版本。
         enabled:
           type: boolean
         recordCount:
@@ -4174,12 +4183,23 @@ components:
           type: string
         address:
           type: string
+        expectedUpdatedAt:
+          type: string
+          description: 首次创建省略。更新时提交上次成功上传或恢复的 updatedAt，版本冲突返回 409。
         ciphertext:
           type: string
           description: 必须在客户端完成加密。
         metadata:
           type: object
           additionalProperties: true
+    CustodyDeleteRequest:
+      type: object
+      required:
+        - expectedUpdatedAt
+      properties:
+        expectedUpdatedAt:
+          type: string
+          description: 上次成功上传或恢复的 updatedAt，版本冲突返回 409。
     MpcSessionCreateRequest:
       allOf:
         - $ref: "#/components/schemas/SignedActionFields"

@@ -492,6 +492,7 @@ const document = {
           subject: { type: 'string' },
           passkeyBound: { type: 'boolean' },
           passkeyCount: { type: 'integer' },
+          versionedWrites: { type: 'boolean', description: '更新和删除必须匹配客户端持有的记录版本。' },
           enabled: { type: 'boolean' },
           recordCount: { type: 'integer' },
           records: { type: 'array', items: ref('CustodyRecord') },
@@ -523,8 +524,15 @@ const document = {
           walletId: { type: 'string' },
           accountId: { type: 'string' },
           address: { type: 'string' },
+          expectedUpdatedAt: { type: 'string', description: '首次创建省略。更新时提交上次成功上传或恢复的 updatedAt，版本冲突返回 409。' },
           ciphertext: { type: 'string', description: '必须在客户端完成加密。' },
           metadata: { type: 'object', additionalProperties: true },
+        },
+      },
+      CustodyDeleteRequest: {
+        type: 'object', required: ['expectedUpdatedAt'],
+        properties: {
+          expectedUpdatedAt: { type: 'string', description: '上次成功上传或恢复的 updatedAt，版本冲突返回 409。' },
         },
       },
       MpcSessionCreateRequest: {
@@ -700,7 +708,7 @@ const operations = [
   ['get', '/api/v1/public/custody/recovery/secrets', 'Custody Recovery', '使用一次性恢复令牌列出托管记录', 'bearer'],
   ['get', '/api/v1/public/custody/recovery/secrets/{walletId}', 'Custody Recovery', '使用一次性恢复令牌获取托管密文', 'bearer'],
   ['post', '/api/v1/public/custody/secrets', 'Custody', '上传或更新托管密文', 'bearer', 'CustodyUpsertRequest'],
-  ['delete', '/api/v1/public/custody/secrets/{walletId}', 'Custody', '删除托管记录', 'bearer'],
+  ['delete', '/api/v1/public/custody/secrets/{walletId}', 'Custody', '删除托管记录', 'bearer', 'CustodyDeleteRequest'],
   ['get', '/api/v1/public/notifications', 'Notifications', '查询通知列表', 'bearer'],
   ['get', '/api/v1/public/notifications/unread-count', 'Notifications', '查询未读数量', 'bearer'],
   ['post', '/api/v1/public/notifications/{uid}/read', 'Notifications', '标记通知已读', 'bearer'],
@@ -802,7 +810,7 @@ for (const [method, route, tag, summary, auth, bodySchema, sse] of operations) {
           ...(route === '/api/v1/public/auth/email/register/resend' ? { 410: { description: '验证码请求已过期', content: jsonContent(ref('ErrorEnvelope')) }, 429: { description: '验证码重发频率或次数超限', content: jsonContent(ref('ErrorEnvelope')) } } : {}),
         },
   }
-  if (['post', 'put', 'patch'].includes(method)) {
+  if (['post', 'put', 'patch'].includes(method) || (method === 'delete' && bodySchema)) {
     operation.requestBody = {
       required: bodySchema !== null,
       content: jsonContent(bodySchema ? ref(bodySchema) : ref('JsonObject')),
