@@ -98,6 +98,20 @@ describe('auth middleware route capabilities', () => {
     ).toBeNull()
   })
 
+  it.each([
+    '/public/payment/gateway/transactions/list',
+    '/public/payment/gateway/refunds/list',
+  ])('passes %s through global auth for merchant HMAC validation', async path => {
+    const next = vi.fn()
+    const response = { status: vi.fn().mockReturnThis(), json: vi.fn() }
+    await authenticateToken({
+      method: 'POST', path, originalUrl: `/api/v1${path}`, baseUrl: '/api/v1',
+      headers: {}, query: {}, socket: { remoteAddress: '127.0.0.1' },
+    } as any, response as any, next as any)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(response.status).not.toHaveBeenCalled()
+  })
+
   it('declares route capabilities when the policy registry is enabled', () => {
     routePolicyConfig = { routePolicyEnabled: true, strictRoutePolicy: false }
     expect(
